@@ -1,0 +1,207 @@
+-- init.sql for NGA Marine (simplified)
+CREATE DATABASE IF NOT EXISTS nga_marine CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE nga_marine;
+
+-- users
+CREATE TABLE users (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password VARCHAR(255) NOT NULL,
+  phone VARCHAR(50) DEFAULT NULL,
+  role ENUM('admin','employee','client','bursar') NOT NULL DEFAULT 'employee',
+  status ENUM('pending','active','suspended') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- employees
+CREATE TABLE employees (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  tax_id VARCHAR(100) DEFAULT NULL,
+  bank_details TEXT DEFAULT NULL,
+  skills TEXT DEFAULT NULL,
+  status ENUM('available','deployed','unavailable') DEFAULT 'available',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- clients
+CREATE TABLE clients (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  company_name VARCHAR(255),
+  contact_info TEXT,
+  billing_terms VARCHAR(255),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- vessels
+CREATE TABLE vessels (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  client_id BIGINT,
+  name VARCHAR(255),
+  imo_mmsi VARCHAR(50),
+  type VARCHAR(100),
+  flag VARCHAR(100),
+  capacity INT DEFAULT 0,
+  FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+);
+
+-- job_requests
+CREATE TABLE job_requests (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  client_id BIGINT NOT NULL,
+  vessel_id BIGINT NULL,
+  role_required VARCHAR(150),
+  skills TEXT,
+  location VARCHAR(255),
+  start_date DATE,
+  end_date DATE,
+  rate_type ENUM('daily','monthly','hourly') DEFAULT 'daily',
+  rate_value DECIMAL(12,2) DEFAULT 0,
+  status ENUM('open','filled','cancelled') DEFAULT 'open',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (client_id) REFERENCES clients(id)
+);
+
+-- placements
+CREATE TABLE placements (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  job_id BIGINT NOT NULL,
+  employee_id BIGINT NOT NULL,
+  status ENUM('offered','accepted','deployed','completed','rejected') DEFAULT 'offered',
+  offer_rate DECIMAL(12,2) DEFAULT 0,
+  agreed_rate DECIMAL(12,2) DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (job_id) REFERENCES job_requests(id),
+  FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+
+-- contracts
+CREATE TABLE contracts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  client_id BIGINT,
+  placement_id BIGINT,
+  start_date DATE,
+  end_date DATE,
+  currency VARCHAR(10) DEFAULT 'USD',
+  terms TEXT,
+  margin_model TEXT,
+  status ENUM('draft','active','expired','terminated') DEFAULT 'draft',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (client_id) REFERENCES clients(id)
+);
+
+-- contract_line_items
+CREATE TABLE contract_line_items (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  contract_id BIGINT NOT NULL,
+  description VARCHAR(255),
+  qty INT DEFAULT 1,
+  unit_rate DECIMAL(14,2) DEFAULT 0,
+  cost_rate DECIMAL(14,2) DEFAULT 0,
+  tax_code VARCHAR(50) DEFAULT NULL,
+  FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE
+);
+
+-- deployments
+CREATE TABLE deployments (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  contract_id BIGINT,
+  employee_id BIGINT,
+  location VARCHAR(255),
+  logistics_ref VARCHAR(255),
+  start_date DATE,
+  end_date DATE,
+  FOREIGN KEY (contract_id) REFERENCES contracts(id),
+  FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+
+-- timesheets
+CREATE TABLE timesheets (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  deployment_id BIGINT,
+  work_date DATE,
+  hours DECIMAL(6,2) DEFAULT 0,
+  overtime_hours DECIMAL(6,2) DEFAULT 0,
+  approved_by BIGINT DEFAULT NULL,
+  approved_at DATETIME DEFAULT NULL,
+  FOREIGN KEY (deployment_id) REFERENCES deployments(id)
+);
+
+-- payroll
+CREATE TABLE payrolls (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  employee_id BIGINT,
+  period_start DATE,
+  period_end DATE,
+  gross DECIMAL(14,2) DEFAULT 0,
+  taxes DECIMAL(14,2) DEFAULT 0,
+  deductions DECIMAL(14,2) DEFAULT 0,
+  net DECIMAL(14,2) DEFAULT 0,
+  employer_cost DECIMAL(14,2) DEFAULT 0,
+  metadata JSON NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+
+-- invoices & payments
+CREATE TABLE invoices (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  contract_id BIGINT,
+  issue_date DATE,
+  due_date DATE,
+  subtotal DECIMAL(14,2) DEFAULT 0,
+  taxes DECIMAL(14,2) DEFAULT 0,
+  total DECIMAL(14,2) DEFAULT 0,
+  status ENUM('draft','issued','paid','overdue','cancelled') DEFAULT 'draft',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (contract_id) REFERENCES contracts(id)
+);
+
+CREATE TABLE payments (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  invoice_id BIGINT,
+  amount DECIMAL(14,2) DEFAULT 0,
+  date DATE,
+  method VARCHAR(50),
+  reference VARCHAR(255),
+  status ENUM('pending','completed','failed') DEFAULT 'completed',
+  FOREIGN KEY (invoice_id) REFERENCES invoices(id)
+);
+
+-- documents (certifications)
+CREATE TABLE documents (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  owner_type ENUM('employee','client'),
+  owner_id BIGINT,
+  doc_type VARCHAR(100),
+  expiry_date DATE,
+  storage_ref VARCHAR(255),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- tax rates
+CREATE TABLE tax_rates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  tax_code VARCHAR(50),
+  description VARCHAR(255),
+  basis ENUM('gross','net') DEFAULT 'gross',
+  percentage DECIMAL(5,2) DEFAULT 10,
+  effective_from DATE,
+  effective_to DATE
+);
+
+-- audit logs
+CREATE TABLE audit_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT,
+  model_type VARCHAR(100),
+  model_id BIGINT,
+  action VARCHAR(50),
+  changes JSON,
+  ip_address VARCHAR(45),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
